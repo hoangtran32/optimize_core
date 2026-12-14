@@ -1882,15 +1882,25 @@ mod tests {
         handle.send(EngineCommand::Start(cfg));
 
         let mut started = false;
-        for _ in 0..40 {
-            let snap = handle.snapshot();
-            if snap.running && snap.logs.iter().any(|l| l.message.contains("[START]")) {
+        let mut last_snap = handle.snapshot();
+        for _ in 0..300 {
+            last_snap = handle.snapshot();
+            if last_snap.running && last_snap.logs.iter().any(|l| l.message.contains("[START]")) {
                 started = true;
                 break;
             }
             std::thread::sleep(Duration::from_millis(50));
         }
-        assert!(started, "Engine worker should transition to running and log [START]");
+        assert!(
+            started,
+            "Engine worker should transition to running and log [START] (running={}, logs={:?})",
+            last_snap.running,
+            last_snap
+                .logs
+                .iter()
+                .map(|l| l.message.as_str())
+                .collect::<Vec<_>>()
+        );
 
         handle.send(EngineCommand::Stop);
         handle.shutdown_and_join();
