@@ -1,0 +1,41 @@
+# WinOpti — Compact Resource Optimizer Configuration
+# First-run flag: false on initial install -> automatically turns true on first Start,
+# after which WinOpti auto-starts optimizing immediately on launch.
+first_run_completed = false
+auto_start_engine = true
+minimize_to_tray = true
+
+# Automatically apply 6-layer Soft Nap Max + periodic RAM re-trim to ALL safe running & newly opened apps
+auto_optimize_all = true
+mode = "deep_nap"
+
+# Seconds an app must stay out of focus before being optimized
+idle_seconds = 10
+
+# Fallback polling interval (foreground focus events wake immediately)
+poll_interval_ms = 250
+
+# Never optimize apps currently outputting audio (WASAPI check)
+skip_audio_playing = true
+
+# Trim physical working set RAM to compressed memory / pagefile
+trim_memory = true
+
+# Spawn a lightweight watchdog that auto-restores all managed processes if WinOpti crashes
+enable_watchdog = true
+
+# Periodic Mem Reduct-style RAM cleaning
+auto_clean_ram_enabled = false
+auto_clean_ram_interval_mins = 15
+
+# Auto-detect NVIDIA (NVAPI) / AMD (ADLX) GPU driver and limit background FPS while running
+gpu_driver_fps_limit_enabled = false
+gpu_driver_bg_fps = 30
+# AMD mode: "chill" (Radeon Chill MinFPS) | "frtc_dynamic" (FRTC lock on Alt+Tab away from game)
+amd_gpu_limit_mode = "chill"
+
+# Apps you want WinOpti to ALWAYS skip (click "Chừa" on any row)
+excluded_targets = []
+
+# Optional extra target list (covered automatically when auto_optimize_all = true)
+targets = []

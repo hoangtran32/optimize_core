@@ -1,0 +1,4 @@
+/target
+frozen_state.json
+*.tmp
+winopti_crash.log
