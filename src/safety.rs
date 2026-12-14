@@ -67,6 +67,8 @@ const DENYLIST: &[&str] = &[
     "faceitclient.exe",
     "riotclientservices.exe",
     "steamservice.exe",
+    // WinOpti itself (protects extra instances / watchdog processes)
+    "optimize_core.exe",
     // GPU driver containers
     "nvcontainer.exe",
     "nvdisplay.container.exe",

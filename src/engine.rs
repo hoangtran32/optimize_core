@@ -1861,4 +1861,40 @@ mod tests {
         assert!(elapsed_rollback >= Duration::from_secs(30));
         assert!(elapsed_rollback < Duration::from_secs(35));
     }
+
+    #[test]
+    fn engine_worker_start_stop_with_default_config() {
+        let unique = format!(
+            "optimize_core_worker_test_{}_{}.json",
+            std::process::id(),
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        );
+        let state_path = std::env::temp_dir().join(unique);
+        let mut cfg = AppConfig::default();
+        cfg.enable_watchdog = false;
+
+        let mut handle = spawn_engine_worker(
+            state_path.clone(),
+            cfg.clone(),
+            Box::new(|| {}),
+        );
+
+        handle.send(EngineCommand::Start(cfg));
+
+        let mut started = false;
+        for _ in 0..40 {
+            let snap = handle.snapshot();
+            if snap.running && snap.logs.iter().any(|l| l.message.contains("[START]")) {
+                started = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(started, "Engine worker should transition to running and log [START]");
+
+        handle.send(EngineCommand::Stop);
+        handle.shutdown_and_join();
+
+        let _ = fs::remove_file(state_path);
+    }
 }

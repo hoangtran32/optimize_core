@@ -11,7 +11,10 @@ use optimize_core::{
     watchdog, win_api,
 };
 use std::path::PathBuf;
+use windows::core::w;
+use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
 use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+use windows::Win32::System::Threading::CreateMutexW;
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum CliMode {
@@ -286,21 +289,62 @@ fn attach_parent_console() {
     }
 }
 
+fn append_crash_log(msg: &str) {
+    let exe_log = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join("winopti_crash.log")));
+    let fallback_log = std::env::temp_dir().join("winopti_crash.log");
+
+    for path in [exe_log, Some(fallback_log)].into_iter().flatten() {
+        let written = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .and_then(|mut f| std::io::Write::write_all(&mut f, msg.as_bytes()));
+        if written.is_ok() {
+            break;
+        }
+    }
+}
+
+fn default_config_path() -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join("config.toml")))
+        .unwrap_or_else(|| PathBuf::from("config.toml"))
+}
+
+enum SingleInstance {
+    Acquired(Option<win_api::OwnedHandle>),
+    AlreadyRunning,
+}
+
+fn acquire_single_instance_guard() -> SingleInstance {
+    unsafe {
+        match CreateMutexW(None, false, w!("Local\\WinOpti_SingleInstance_Mutex")) {
+            Ok(handle) => {
+                if GetLastError() == ERROR_ALREADY_EXISTS {
+                    if let Some(hwnd) = win_api::find_window_by_title(gui::WINDOW_TITLE) {
+                        win_api::show_and_focus_window(hwnd);
+                    }
+                    let _ = win_api::OwnedHandle::from_raw(handle);
+                    SingleInstance::AlreadyRunning
+                } else {
+                    SingleInstance::Acquired(win_api::OwnedHandle::from_raw(handle).ok())
+                }
+            }
+            Err(_) => SingleInstance::Acquired(None),
+        }
+    }
+}
+
 fn install_crash_log_hook() {
     std::panic::set_hook(Box::new(|info| {
-        let log_path = std::env::current_exe()
-            .ok()
-            .and_then(|p| p.parent().map(|d| d.join("winopti_crash.log")))
-            .unwrap_or_else(|| PathBuf::from("winopti_crash.log"));
         let msg = format!(
             "[{}] PANIC: {info}\n",
             chrono::Local::now().format("%Y-%m-%d %H:%M:%S")
         );
-        let _ = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(log_path)
-            .and_then(|mut f| std::io::Write::write_all(&mut f, msg.as_bytes()));
+        append_crash_log(&msg);
     }));
 }
 
@@ -314,7 +358,19 @@ fn main() -> Result<()> {
     }
 
     let Some(command) = cli.command else {
-        return gui::run_gui(PathBuf::from("config.toml"));
+        let _instance_guard = match acquire_single_instance_guard() {
+            SingleInstance::Acquired(g) => g,
+            SingleInstance::AlreadyRunning => return Ok(()),
+        };
+        let res = gui::run_gui(default_config_path());
+        if let Err(ref err) = res {
+            let msg = format!(
+                "[{}] GUI ERROR: {err:#}\n",
+                chrono::Local::now().format("%Y-%m-%d %H:%M:%S")
+            );
+            append_crash_log(&msg);
+        }
+        return res;
     };
 
     if !matches!(command, Commands::Gui { .. }) {
@@ -322,7 +378,21 @@ fn main() -> Result<()> {
     }
 
     match command {
-        Commands::Gui { config } => gui::run_gui(config),
+        Commands::Gui { config } => {
+            let _instance_guard = match acquire_single_instance_guard() {
+                SingleInstance::Acquired(g) => g,
+                SingleInstance::AlreadyRunning => return Ok(()),
+            };
+            let res = gui::run_gui(config);
+            if let Err(ref err) = res {
+                let msg = format!(
+                    "[{}] GUI ERROR: {err:#}\n",
+                    chrono::Local::now().format("%Y-%m-%d %H:%M:%S")
+                );
+                append_crash_log(&msg);
+            }
+            res
+        }
         Commands::Watch {
             config,
             mode,
